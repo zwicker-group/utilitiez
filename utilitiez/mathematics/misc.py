@@ -121,7 +121,7 @@ def geomspace_int(
     return ys
 
 
-def _random_uniform_fixed_sum_single_sample(
+def _random_uniform_fixed_sum_single_sample_nb(
     dim: int,
 ) -> np.ndarray[Any, np.dtype[np.double]]:
     """Sample uniformly distributed positive random numbers adding to 1.
@@ -142,14 +142,42 @@ def _random_uniform_fixed_sum_single_sample(
     return xs
 
 
+def _random_uniform_fixed_sum_single_sample(
+    dim: int,
+    *,
+    rng: np.random.Generator,
+) -> np.ndarray[Any, np.dtype[np.double]]:
+    """Sample uniformly distributed positive random numbers adding to 1.
+
+    Args:
+        dim (int): the number of values to return
+        rng (:class:`~numpy.random.Generator`): Random number generator
+
+    Returns:
+        An array with `dim` random positive fractions that add to 1
+    """
+    xs: np.ndarray[Any, np.dtype[np.double]] = np.empty(dim)
+    x_max = 1.0
+    for d in range(dim - 1):
+        x = rng.beta(1, dim - d - 1) * x_max
+        x_max -= x
+        xs[d] = x
+    xs[-1] = 1 - xs[:-1].sum()
+    return xs
+
+
 def _random_uniform_fixed_sum_multiple_samples(
-    dim: int, size: int
+    dim: int,
+    size: int,
+    *,
+    rng: np.random.Generator,
 ) -> np.ndarray[Any, np.dtype[np.double]]:
     """Sample uniformly distributed positive random numbers adding to 1.
 
     Args:
         dim (int): the number of values to return
         size (int): the number of samples to return
+        rng (:class:`~numpy.random.Generator`): Random number generator
 
     Returns:
         Array of shape (size, dim) with `size` samples of `dim` positive values adding
@@ -162,7 +190,7 @@ def _random_uniform_fixed_sum_multiple_samples(
     xs: np.ndarray[Any, np.dtype[np.double]] = np.empty((size, dim))
     x_max = np.ones(size)
     for d in range(dim - 1):
-        x = np.random.beta(1, dim - d - 1, size) * x_max  # noqa: NPY002
+        x = rng.beta(1, dim - d - 1, size) * x_max
         x_max -= x
         xs[:, d] = x
     xs[:, -1] = 1 - xs[:, :-1].sum(axis=1)
@@ -170,7 +198,10 @@ def _random_uniform_fixed_sum_multiple_samples(
 
 
 def random_uniform_fixed_sum(
-    dim: int, size: int | None = None
+    dim: int,
+    size: int | None = None,
+    *,
+    rng: np.random.Generator | None = None,
 ) -> np.ndarray[Any, np.dtype[np.double]]:
     """Sample uniformly distributed positive random numbers adding to 1.
 
@@ -181,6 +212,9 @@ def random_uniform_fixed_sum(
             The number of independent samples to return. If size is `None` a 1d array of
             numbers is returned. If size is a number the returned array has shape
             `(size, dim)`.
+        rng (:class:`~numpy.random.Generator`):
+            Random number generator (default: :func:`~numpy.random.default_rng()`). This
+            argument is only available without numba compilation.
 
     Returns:
         If `size` is `None`, returns a 1D array of shape `(dim,)` containing positive
@@ -188,13 +222,14 @@ def random_uniform_fixed_sum(
         If `size` is an integer, returns a 2D array of shape `(size, dim)` where each
             row contains positive values that sum to 1.
     """
+    rng = np.random.default_rng(rng)
     if size is None:
         # returns a 1d array of shape (dim)
-        return _random_uniform_fixed_sum_single_sample(dim)
+        return _random_uniform_fixed_sum_single_sample(dim, rng=rng)
 
     if isinstance(size, int):
         # returns a 2d array of shape (size, dim)
-        return _random_uniform_fixed_sum_multiple_samples(dim, size)
+        return _random_uniform_fixed_sum_multiple_samples(dim, size, rng=rng)
 
     msg = "`size` must be a positive integer or None"
     raise TypeError(msg)
@@ -202,13 +237,17 @@ def random_uniform_fixed_sum(
 
 @overload(random_uniform_fixed_sum)
 def random_uniform_fixed_sum_ol(dim, size=None):
-    """Overload `random_uniform_fixed_sum` to allow using it from numba code."""
+    """Overload `random_uniform_fixed_sum` to allow using it from numba code.
+
+    Note that the signature does not include the `rng` argument since numba does not
+    (yet) support random state objects.
+    """
     if not isinstance(dim, nb.types.Integer):
         msg = "`dim` must be an integer"
         raise nb.TypingError(msg)
 
     # compile the function getting a single sample, which we need in all cases
-    single_sample = register_jitable(_random_uniform_fixed_sum_single_sample)
+    single_sample = register_jitable(_random_uniform_fixed_sum_single_sample_nb)
 
     if size is None or isinstance(size, nb.types.NoneType):
         # return compiled version of a single sample
