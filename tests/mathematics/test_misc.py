@@ -3,6 +3,8 @@
 .. codeauthor:: David Zwicker <david.zwicker@ds.mpg.de>
 """
 
+from functools import partial
+
 import numba as nb
 import numpy as np
 import pytest
@@ -11,18 +13,23 @@ from scipy import stats
 from utilitiez import geomspace_int, random_uniform_fixed_sum
 
 
-@pytest.mark.parametrize("jit", [False, True])
 @pytest.mark.parametrize("dim", [1, 2, 3])
-def test_random_uniform_fixed_sum_single_sample(dim, jit):
+@pytest.mark.parametrize("method", ["jit", "rng", "default"])
+def test_random_uniform_fixed_sum_single_sample(dim, method, rng):
     """Test random_uniform_fixed_sum function for single samples."""
     # prepare function
-    if jit:
+    if method == "jit":
 
         @nb.njit
         def f(dim):
             return random_uniform_fixed_sum(dim)
-    else:
+
+    elif method == "rng":
+        f = partial(random_uniform_fixed_sum, rng=rng)
+    elif method == "default":
         f = random_uniform_fixed_sum
+    else:
+        raise ValueError
 
     # get some samples
     xs = np.array([f(dim) for _ in range(10_000)])
@@ -48,18 +55,23 @@ def test_random_uniform_fixed_sum_single_sample(dim, jit):
         raise NotImplementedError(msg)
 
 
-@pytest.mark.parametrize("jit", [False, True])
 @pytest.mark.parametrize("dim", [1, 2, 3])
-def test_random_uniform_fixed_sum_multiple_sample(dim, jit):
+@pytest.mark.parametrize("method", ["jit", "rng", "default"])
+def test_random_uniform_fixed_sum_multiple_sample(dim, method, rng):
     """Test random_uniform_fixed_sum function for multiple samples."""
     # prepare function
-    if jit:
+    if method == "jit":
 
         @nb.njit
         def f(dim, size):
             return random_uniform_fixed_sum(dim, size)
-    else:
+
+    elif method == "rng":
+        f = partial(random_uniform_fixed_sum, rng=rng)
+    elif method == "default":
         f = random_uniform_fixed_sum
+    else:
+        raise ValueError
 
     # simple test case
     assert f(3, None).shape == (3,)
@@ -90,6 +102,29 @@ def test_random_uniform_fixed_sum_multiple_sample(dim, jit):
     else:
         msg = "Check not implemented for dim>3"
         raise NotImplementedError(msg)
+
+
+def test_random_uniform_fixed_sum_reproducibility():
+    """Test whether providing `rng` makes a difference."""
+
+    assert not np.allclose(
+        random_uniform_fixed_sum(dim=3), random_uniform_fixed_sum(dim=3)
+    )
+    assert np.allclose(
+        random_uniform_fixed_sum(dim=3, rng=np.random.default_rng(0)),
+        random_uniform_fixed_sum(dim=3, rng=np.random.default_rng(0)),
+    )
+
+
+def test_random_uniform_fixed_sum_rng_numba(rng):
+    """Test single edge case that must fail."""
+
+    @nb.njit
+    def f():
+        return random_uniform_fixed_sum(1, size=2, rng=rng)
+
+    with pytest.raises(nb.TypingError):
+        f()
 
 
 def test_geomspace_int():
