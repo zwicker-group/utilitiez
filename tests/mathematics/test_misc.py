@@ -104,8 +104,20 @@ def test_random_uniform_fixed_sum_multiple_sample(dim, method, rng):
         raise NotImplementedError(msg)
 
 
+def test_random_uniform_fixed_sum_reproducibility():
+    """Test whether providing `rng` makes a difference."""
+
+    assert not np.allclose(
+        random_uniform_fixed_sum(dim=3), random_uniform_fixed_sum(dim=3)
+    )
+    assert np.allclose(
+        random_uniform_fixed_sum(dim=3, rng=np.random.default_rng(0)),
+        random_uniform_fixed_sum(dim=3, rng=np.random.default_rng(0)),
+    )
+
+
 def test_random_uniform_fixed_sum_rng_numba(rng):
-    """Test single edge case that must fail"""
+    """Test single edge case that must fail."""
 
     @nb.njit
     def f():
