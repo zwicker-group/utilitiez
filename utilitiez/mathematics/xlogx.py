@@ -88,27 +88,15 @@ def _xlogx_diff0_jax(
     return jnp.where(x > threshold, x * jnp.log(x), linearized)
 
 
-import mlx.core as mx
-
-
 def _xlogx_diff0_mlx(x: mx.array, threshold: float = 0) -> mx.array:
     """Evaluate xlogx function for a mlx array."""
     if threshold == 0:
-        zero = mx.array(0, dtype=x.dtype)
-        nan = mx.array(float("nan"), dtype=x.dtype)
-        return mx.where(x > zero, x * mx.log(x), mx.where(x == zero, zero, nan))
+        return mx.where(x > 0, x * mx.log(x), mx.where(x == 0, 0, math.nan))
 
-    threshold_array = mx.array(threshold, dtype=x.dtype)
-    log_t = mx.log(threshold_array)
+    log_t = mx.log(threshold)
+    linearized = 0.5 * (x - threshold) * (x / threshold + 1.0) + x * log_t
 
-    linearized = (
-        mx.array(0.5, dtype=x.dtype)
-        * (x - threshold_array)
-        * (x / threshold_array + mx.array(1.0, dtype=x.dtype))
-        + x * log_t
-    )
-
-    return mx.where(x > threshold_array, x * mx.log(x), linearized)
+    return mx.where(x > threshold, x * mx.log(x), linearized)
 
 
 @register_jitable
@@ -172,15 +160,9 @@ def _xlogx_diff1_mlx(x: mx.array, threshold: float = 0) -> mx.array:
             mx.where(x == zero, minus_inf, nan),
         )
 
-    threshold_array = mx.array(threshold, dtype=x.dtype)
+    linearized = x / threshold + mx.log(threshold)
 
-    linearized = x / threshold_array + mx.log(threshold_array)
-
-    return mx.where(
-        x > threshold_array,
-        mx.array(1, dtype=x.dtype) + mx.log(x),
-        linearized,
-    )
+    return mx.where(x > threshold, mx.array(1, dtype=x.dtype) + mx.log(x), linearized)
 
 
 @register_jitable
@@ -222,20 +204,9 @@ def _xlogx_diff2_jax(
 def _xlogx_diff2_mlx(x: mx.array, threshold: float = 0) -> mx.array:
     """Evaluate second derivative of xlogx function for a mlx array."""
     if threshold == 0:
-        zero = mx.array(0, dtype=x.dtype)
-        one = mx.array(1, dtype=x.dtype)
-        inf = mx.array(float("inf"), dtype=x.dtype)
+        return mx.where(x > 0, 1 / x, math.inf)
 
-        return mx.where(x > zero, one / x, inf)
-
-    threshold_array = mx.array(threshold, dtype=x.dtype)
-    one = mx.array(1, dtype=x.dtype)
-
-    return mx.where(
-        x > threshold_array,
-        one / x,
-        one / threshold_array,
-    )
+    return mx.where(x > threshold, 1 / x, 1 / threshold)
 
 
 @singledispatch

@@ -170,6 +170,27 @@ def test_xlogx_jax_compiled(threshold, raise_error, diff):
 
 @pytest.mark.parametrize("threshold", [0, 1e-4, 0.1])
 @pytest.mark.parametrize("diff", [None, 0, 1, 2])
+def test_xlogx_mlx(threshold, diff):
+    """Test the xlogx function and connected functions for the mlx backend."""
+    pytest.importorskip("mlx")
+    import mlx.core as mx
+
+    def get_value(x):
+        return np.asarray(xlogx(x, threshold=threshold, diff=diff))
+
+    assert get_value(mx.array(0.0)) == pytest.approx(get_value(0.0))
+    assert get_value(mx.array(1e-5)) == pytest.approx(get_value(1e-5))
+    assert get_value(mx.array(1e-3)) == pytest.approx(get_value(1e-3))
+    assert get_value(mx.array(0.5)) == pytest.approx(get_value(0.5))
+    x = np.array([0, 1e-5, 1e-3, 0.5])
+    np.testing.assert_allclose(get_value(mx.array(x)), get_value(x))
+
+    for val in [mx.array(-1), mx.array([-0.5, 0.5])]:
+        xlogx(val, diff=diff, threshold=threshold, raise_error=False)
+
+
+@pytest.mark.parametrize("threshold", [0, 1e-4, 0.1])
+@pytest.mark.parametrize("diff", [None, 0, 1, 2])
 def test_xlogx_mlx_compiled(threshold, diff):
     """Test the xlogx function and connected functions for the jax backend."""
     _ = pytest.importorskip("mlx")
