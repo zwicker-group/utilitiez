@@ -23,6 +23,7 @@ from numpy.typing import NDArray
 
 if TYPE_CHECKING:
     import jax
+    import mlx.core as mx
 
 NoneType = type(None)
 FloatingArray = NDArray[np.floating]
@@ -87,6 +88,17 @@ def _xlogx_diff0_jax(
     return jnp.where(x > threshold, x * jnp.log(x), linearized)
 
 
+def _xlogx_diff0_mlx(x: mx.array, threshold: float = 0) -> mx.array:
+    """Evaluate xlogx function for a mlx array."""
+    if threshold == 0:
+        return mx.where(x > 0, x * mx.log(x), mx.where(x == 0, 0, math.nan))
+
+    log_t = mx.log(threshold)
+    linearized = 0.5 * (x - threshold) * (x / threshold + 1.0) + x * log_t
+
+    return mx.where(x > threshold, x * mx.log(x), linearized)
+
+
 @register_jitable
 def _xlogx_diff1_scalar(
     x: float, threshold: float = 0, raise_error: bool = False
@@ -134,6 +146,25 @@ def _xlogx_diff1_jax(
     return jnp.where(x > threshold, 1 + jnp.log(x), linearized)
 
 
+def _xlogx_diff1_mlx(x: mx.array, threshold: float = 0) -> mx.array:
+    """Evaluate first derivative of xlogx function for a mlx array."""
+    if threshold == 0:
+        zero = mx.array(0, dtype=x.dtype)
+        one = mx.array(1, dtype=x.dtype)
+        minus_inf = mx.array(float("-inf"), dtype=x.dtype)
+        nan = mx.array(float("nan"), dtype=x.dtype)
+
+        return mx.where(
+            x > zero,
+            one + mx.log(x),
+            mx.where(x == zero, minus_inf, nan),
+        )
+
+    linearized = x / threshold + mx.log(threshold)
+
+    return mx.where(x > threshold, mx.array(1, dtype=x.dtype) + mx.log(x), linearized)
+
+
 @register_jitable
 def _xlogx_diff2_scalar(
     x: float, threshold: float = 0, raise_error: bool = False
@@ -170,6 +201,14 @@ def _xlogx_diff2_jax(
     return jnp.where(x > threshold, 1 / x, 1 / threshold)
 
 
+def _xlogx_diff2_mlx(x: mx.array, threshold: float = 0) -> mx.array:
+    """Evaluate second derivative of xlogx function for a mlx array."""
+    if threshold == 0:
+        return mx.where(x > 0, 1 / x, math.inf)
+
+    return mx.where(x > threshold, 1 / x, 1 / threshold)
+
+
 @singledispatch
 def xlogx(
     x,
@@ -184,8 +223,8 @@ def xlogx(
     NaN or raise an error (depending on the flag `raise_error`).
 
     Note that this function has multiple implementations and can thus be used with
-    single numbers, numpy arrays, and in compiled contexts. In particular, the function
-    supports compilation with :func:`numba.jit` and :func:`jax.jit`.
+    single numbers, numpy arrays, and in compiled contexts. In particular, it supports
+    compilation with :func:`numba.jit`, :func:`jax.jit`, and :func:`mlx.core.compile`.
 
     Args:
         x (float or :class:`~numpy.ndarray` or :class:`~jax.Array`):
@@ -200,7 +239,7 @@ def xlogx(
         raise_error (bool):
             If True and `threshold==0`, an error is raised for non-positive values. Note
             that this option can have severe performance impact in some backends (such
-            as `jax`).
+            as `jax`) or not work at all (e.g., in `mlx`).
 
     Returns:
         float: The result
@@ -263,6 +302,33 @@ else:
         if diff == 2:
             return _xlogx_diff2_jax(x, threshold=threshold, raise_error=raise_error)
         msg = f"diff={diff} is not implemented for jax"
+        raise NotImplementedError(msg)
+
+
+try:
+    import mlx.core as mx
+except ImportError:
+    ...
+else:
+    # register mlx version of the function if mlx is available
+    @xlogx.register
+    def _(
+        x: mx.array,
+        threshold: float = 0,
+        diff: int | None = None,
+        raise_error: bool = False,
+    ) -> mx.array:
+        if raise_error and threshold > 0:
+            msg = "`raise_error=True` is not supported in `mlx` backend"
+            raise ValueError(msg)
+
+        if diff == 0 or diff is None:
+            return _xlogx_diff0_mlx(x, threshold=threshold)
+        if diff == 1:
+            return _xlogx_diff1_mlx(x, threshold=threshold)
+        if diff == 2:
+            return _xlogx_diff2_mlx(x, threshold=threshold)
+        msg = f"diff={diff} is not implemented for mlx"
         raise NotImplementedError(msg)
 
 
